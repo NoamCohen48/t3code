@@ -249,6 +249,30 @@ export interface ThreadResumeCache {
   owner: object | undefined;
 }
 
+/**
+ * Moves the resume snapshot of a thread nobody reads up to a page the store accepted, so a
+ * return within the idle TTL opens as current as the saved copy. Expanded history stays: the
+ * page would drop the earlier turns the user loaded.
+ */
+function advanceResume(resume: ThreadResumeCache, page: OrchestrationV2ThreadDetailSnapshot) {
+  const held = resume.snapshot;
+  if (held === undefined || held.state.history.expanded) return;
+  if (held.eventLogId === page.eventLogId && held.sequence >= page.snapshotSequence) return;
+  resume.snapshot = {
+    state: {
+      ...held.state,
+      data: Option.some(page.projection),
+      error: Option.none(),
+      history: historyMetaFromSnapshot(page),
+      sequence: page.snapshotSequence,
+    },
+    sequence: page.snapshotSequence,
+    eventLogId: page.eventLogId,
+    persisted: true,
+    acceptsBoundedSnapshots: true,
+  };
+}
+
 function matchesThreadSnapshot(
   current: ThreadResumeSnapshot,
   projection: OrchestrationV2ThreadProjection | null,
@@ -316,13 +340,14 @@ function hasMissingPendingQuestionCard(projection: OrchestrationV2ThreadProjecti
 }
 
 /**
- * Fetches the latest page of a thread this client holds no state for and saves it. It never
- * subscribes: the server counts a subscriber as a viewer and keeps the provider session loaded.
- * `unheld` turns false once a reader takes the thread or its environment is removed.
+ * Fetches the latest page of a thread nobody is reading, saves it, and returns it if it was
+ * written. It never subscribes: the server counts a subscriber as a viewer and keeps the
+ * provider session loaded. `unread` turns false once a reader takes the thread, the thread is
+ * deleted, or its environment is removed.
  */
 export const saveLatestThreadPage = Effect.fn("EnvironmentThreads.saveLatestThreadPage")(function* (
   threadId: ThreadIdType,
-  unheld: () => boolean,
+  unread: () => boolean,
   services: {
     readonly cache: Persistence.EnvironmentCacheStore["Service"];
     readonly snapshotLoader: ThreadSnapshotLoader.ThreadSnapshotLoader["Service"];
@@ -332,7 +357,7 @@ export const saveLatestThreadPage = Effect.fn("EnvironmentThreads.saveLatestThre
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const session = yield* SubscriptionRef.get(supervisor.session);
   const prepared = yield* SubscriptionRef.get(supervisor.prepared);
-  if (Option.isNone(session) || Option.isNone(prepared) || !unheld()) return;
+  if (Option.isNone(session) || Option.isNone(prepared) || !unread()) return;
   const config = yield* Effect.option(session.value.initialConfig);
   // A server that does not page snapshots would answer with the whole thread.
   if (!Option.exists(config, (value) => value.threadSnapshotPagination === true)) return;
@@ -344,17 +369,19 @@ export const saveLatestThreadPage = Effect.fn("EnvironmentThreads.saveLatestThre
   if (result._tag !== "present" || result.history === undefined) return;
   const history = historyMetaFromSnapshot({ ...result.snapshot, ...result.history });
   if (!shouldPersistThread(result.snapshot.projection, history)) return;
-  yield* services.cache.saveThreadIfNewer(
-    supervisor.target.environmentId,
-    snapshotToPersist(
-      result.snapshot.snapshotSequence,
-      result.snapshot.eventLogId,
-      result.snapshot.projection,
-      history,
-      true,
-    ),
-    unheld,
+  const page = snapshotToPersist(
+    result.snapshot.snapshotSequence,
+    result.snapshot.eventLogId,
+    result.snapshot.projection,
+    history,
+    true,
   );
+  const saved = yield* services.cache.saveThreadIfNewer(
+    supervisor.target.environmentId,
+    page,
+    unread,
+  );
+  return saved ? page : undefined;
 });
 
 export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make")(function* (
@@ -1992,10 +2019,10 @@ export class EnvironmentThreads extends Context.Service<
     /** Asks the server about the open thread's pending background items and settles them. */
     readonly reconcilePendingWork: (ref: ScopedThreadRef) => Effect.Effect<void>;
     /**
-     * Saves the latest page of a thread this client holds no state for, so opening it paints
-     * from the saved copy. A thread someone reads, or left within the resume TTL, is skipped:
-     * its resume snapshot seeds the next open, not the saved copy, and that reader saves
-     * without a sequence check when it leaves. Failures are logged.
+     * Saves the latest page of a thread nobody is reading, and moves a resume snapshot left
+     * within the TTL up to it, so the next open paints the finished turn even offline. A thread
+     * someone reads is skipped: that reader saves without a sequence check when it leaves.
+     * Failures are logged.
      */
     readonly saveLatestPage: (ref: ScopedThreadRef) => Effect.Effect<void>;
   }
@@ -2010,7 +2037,8 @@ const make = Effect.gen(function* () {
   const snapshotLoader = yield* ThreadSnapshotLoader.ThreadSnapshotLoader;
   const historyGap = yield* ClientCapabilities.TimelineHistoryGaps;
   const activeResumes = new Map<EnvironmentIdType, Map<string, ThreadResumeCache>>();
-  const activeStateKeys = new Set<string>();
+  // Counted: a thread can reopen while its previous sync is still saving on the way out.
+  const activeSyncs = new Map<string, number>();
   const openingKeys = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
   const setOpening = (key: string, opening: boolean) =>
     Effect.suspend(() =>
@@ -2054,7 +2082,7 @@ const make = Effect.gen(function* () {
     Stream.runForEach((environmentId) =>
       Effect.sync(() => {
         for (const [key, cache] of activeResumes.get(environmentId) ?? []) {
-          if (activeStateKeys.has(key)) continue;
+          if (activeSyncs.has(key)) continue;
           cache.snapshot = undefined;
           cache.owner = undefined;
         }
@@ -2066,10 +2094,12 @@ const make = Effect.gen(function* () {
     lookup: Effect.fn("EnvironmentThreads.sync")(function* (key: string) {
       const { environmentId, threadId } = parseThreadKey(key);
       const resume = yield* RcMap.get(resumes, key);
-      activeStateKeys.add(key);
+      activeSyncs.set(key, (activeSyncs.get(key) ?? 0) + 1);
       yield* Effect.addFinalizer(() =>
         Effect.suspend(() => {
-          activeStateKeys.delete(key);
+          const others = (activeSyncs.get(key) ?? 1) - 1;
+          if (others === 0) activeSyncs.delete(key);
+          else activeSyncs.set(key, others);
           return setOpening(key, false);
         }),
       );
@@ -2136,15 +2166,25 @@ const make = Effect.gen(function* () {
     }),
     saveLatestPage: Effect.fn("EnvironmentThreads.saveLatestPage")(function* (ref) {
       const key = threadKey(ref);
-      // A resume entry outlives its readers by the idle TTL, so it covers both.
-      const unheld = () =>
-        activeResumes.get(ref.environmentId)?.has(key) !== true &&
-        SubscriptionRef.getUnsafe(registry.entries).has(ref.environmentId);
+      const resume = () => activeResumes.get(ref.environmentId)?.get(key);
+      const unread = () => {
+        const held = resume();
+        return (
+          !activeSyncs.has(key) &&
+          held?.snapshot?.state.status !== "deleted" &&
+          SubscriptionRef.getUnsafe(registry.entries).has(ref.environmentId)
+        );
+      };
       // Without the history controller a client cannot page past a saved bounded window.
-      if (Option.isNone(historyController) || !unheld()) return;
+      if (Option.isNone(historyController) || !unread()) return;
       const save = Effect.suspend(() =>
-        unheld()
-          ? saveLatestThreadPage(ref.threadId, unheld, { cache, snapshotLoader, historyGap })
+        unread()
+          ? saveLatestThreadPage(ref.threadId, unread, { cache, snapshotLoader, historyGap }).pipe(
+              Effect.map((page) => {
+                const held = resume();
+                if (page !== undefined && held !== undefined && unread()) advanceResume(held, page);
+              }),
+            )
           : Effect.void,
       );
       const removed = SubscriptionRef.changes(registry.entries).pipe(
