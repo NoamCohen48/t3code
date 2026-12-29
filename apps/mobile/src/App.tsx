@@ -1,5 +1,6 @@
 import { installPermissionUpdateNotice } from "./features/connection/permissionUpdateNotice";
 import { installComposerAttachmentUploads } from "./state/composer-attachment-uploads";
+import { installBackgroundThreadSync } from "./features/background-sync/backgroundThreadSync";
 import { installDownloads } from "./features/downloads/downloads";
 import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
 import * as Linking from "expo-linking";
@@ -293,6 +294,7 @@ const appServiceDisposers = [
   installThreadOutboxDelivery(),
   installIdleThreadPages(),
   installDownloads(),
+  installBackgroundThreadSync(),
   installComposerAttachmentUploads(),
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath),

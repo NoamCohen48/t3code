@@ -159,16 +159,25 @@ export function startOpeningEnvironmentThread(environmentId: EnvironmentId, thre
   setTimeout(release, OPENING_THREAD_HOLD_MS);
 }
 
+let savingPages = 0;
+
+/** How many finished threads are being saved right now. */
+export const savingThreadPages = () => savingPages;
+
 /** Saves each listed thread's latest page as it stops working, whatever screen shows. */
 export const installIdleThreadPages = () =>
   startIdleThreadPageSaver({
     registry: appAtomRegistry,
     threadsAtom: environmentThreadShells.liveNavigationThreadShellsAtom,
-    save: ({ environmentId, threadId }) =>
-      runAtomCommand(
+    save: ({ environmentId, threadId }) => {
+      savingPages += 1;
+      return runAtomCommand(
         appAtomRegistry,
         threadEnvironment.saveLatestPage,
         { environmentId, input: { threadId } },
         { reportFailure: false },
-      ),
+      ).finally(() => {
+        savingPages -= 1;
+      });
+    },
   });

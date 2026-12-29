@@ -11,7 +11,7 @@ import "./src/features/observability/observe";
 import { waitForEarlyStartup } from "./src/startup";
 import { registerRootComponent } from "expo";
 import { createElement, useEffect, useState, type ComponentType } from "react";
-import { LogBox } from "react-native";
+import { AppRegistry, LogBox } from "react-native";
 
 if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
   LogBox.ignoreAllLogs();
@@ -51,5 +51,14 @@ function LaunchRoot() {
   }, [App]);
   return App === null ? null : createElement(App);
 }
+
+// Named in ThreadSyncWorker.kt, which can start the app for this task alone. Registered here
+// because App, which connects and saves threads, loads later than Android starts the task.
+AppRegistry.registerHeadlessTask("T3ThreadSync", () => async () => {
+  await startAppLoad();
+  const { syncThreadsInBackground } =
+    require("./src/features/background-sync/backgroundThreadSync") as typeof import("./src/features/background-sync/backgroundThreadSync");
+  await syncThreadsInBackground();
+});
 
 registerRootComponent(LaunchRoot);
