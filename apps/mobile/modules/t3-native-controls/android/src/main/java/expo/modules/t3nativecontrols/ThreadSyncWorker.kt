@@ -58,8 +58,8 @@ class ThreadSyncWorker(context: Context, parameters: WorkerParameters) :
       val listener = object : HeadlessJsTaskEventListener {
         override fun onHeadlessJsTaskStart(taskId: Int) = Unit
 
-        override fun onHeadlessJsTaskFinish(finishedId: Int) {
-          if (finishedId != startedId) return
+        override fun onHeadlessJsTaskFinish(taskId: Int) {
+          if (taskId != startedId) return
           removeTaskEventListener(this)
           if (continuation.isActive) continuation.resume(Unit)
         }

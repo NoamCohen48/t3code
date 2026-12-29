@@ -31,6 +31,7 @@ dependencies {
   implementation 'androidx.window:window:1.5.1'
   // Same version as expo-widgets: mixing 2.10 with older WorkManager duplicates classes.
   implementation 'androidx.work:work-runtime-ktx:2.10.5'
+  implementation 'com.facebook.react:react-android'
   implementation 'com.google.android.play:app-update:2.1.0'
   testImplementation 'junit:junit:4.13.2'
 }
