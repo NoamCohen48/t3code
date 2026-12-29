@@ -279,11 +279,15 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`restart`,
     msg({ context: "settings search keyword" })`manage environments`,
   ],
+  SettingsStorage: [
+    msg({ context: "settings search keyword" })`client storage`,
+    msg({ context: "settings search keyword" })`cache`,
+    msg({ context: "settings search keyword" })`downloads`,
+    msg({ context: "settings search keyword" })`offline`,
+  ],
   SettingsAbout: [
     msg({ context: "settings search keyword" })`version`,
     msg({ context: "settings search keyword" })`diagnostics`,
-    msg({ context: "settings search keyword" })`client storage`,
-    msg({ context: "settings search keyword" })`cache`,
     msg({ context: "settings search keyword" })`legal`,
     msg({ context: "settings search keyword" })`privacy`,
     msg({ context: "settings search keyword" })`terms`,
