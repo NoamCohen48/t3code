@@ -606,7 +606,7 @@ function ItemFormSheet(props: {
       case "truncate":
         return gt({ context: "thread title stays on one line" })`One line`;
       case "wrap":
-        return gt({ context: "thread title may wrap" })`Wrap to two lines`;
+        return gt({ context: "thread title may wrap" })`Show the full title`;
     }
   };
   const name = m(

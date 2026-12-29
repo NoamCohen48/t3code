@@ -3032,7 +3032,7 @@ export function threadRowItemNode(
       return (
         <Text
           className={content.titleClassName}
-          numberOfLines={token.form === "truncate" ? 1 : 2}
+          numberOfLines={token.form === "truncate" ? 1 : undefined}
           onTextLayout={metrics.onTitleTextLayout}
         >
           {content.title}
