@@ -84,7 +84,7 @@ Codex still needs an edit to its config file.
 
 One `t3` command should work from any terminal, and the server should run in the background, start with the PC and stay on the same version as the desktop app. Nothing should have to be started from inside a T3 Code folder.
 
-The official `t3 service install` already does this, so the fork changes nothing here.
+The official `t3 service install` already does this, so the fork changes nothing here. It installs the official server; the fork's own server is [deployed separately](#deploying-in-two-steps).
 
 ## Building the Android app
 
@@ -93,6 +93,27 @@ The official `t3 service install` already does this, so the fork changes nothing
 The first run creates the signing key in `~/.local/share/noam-code`. Back that folder up: Android only installs an update signed with the same key, and without it the app has to be removed first, with everything it saved.
 
 The app still contains T3 Code's artwork inside, so don't publish the APK.
+
+## Deploying in two steps
+
+The version that works keeps running while the new one is tried beside it. Only after the new one is approved does it take over. This is the plan; no server of the fork has been deployed this way yet.
+
+**Server, step 1: try the new one.**
+
+- Run the fork's build as its own systemd user service, with its own data folder and port 3774, so the current server on port 3773 is never touched.
+- Pair the phone with it as a second environment. Threads made there stay there, because two servers can't share a data folder.
+- Start with empty data. A copy of the real data could run queued messages and scheduled tasks twice. Agents still work on the real project folders, so try it on a throwaway project.
+
+**Server, step 2: switch, after approval.**
+
+- Wait until no agent is working. The switch disconnects everything for a short time.
+- Stop the current server, copy its databases, then start the new build on the real data folder and port 3773. Threads, pairings and the address stay the same.
+- Keep the old service file, its runtime and the copied databases until the next deployment. To go back, stop the new server, restore the databases and start the old service. Anything written after the switch is lost.
+- Run the switch and the way back from a script outside T3 Code. An agent inside it is stopped along with the server.
+
+Don't use `t3 service install` or `t3 update` for the fork: they download the official release. There is also only one such service per user, so installing it for a second data folder replaces the running one.
+
+**Android app.** The official app stays installed next to the fork's, so there is always one that connects. A new build of the fork's app replaces the previous one, so keep the last working APK. Going back to it needs no uninstall while both builds have the same version code.
 
 ## Keeping up with upstream
 
