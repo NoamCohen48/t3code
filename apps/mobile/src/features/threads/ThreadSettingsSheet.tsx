@@ -913,7 +913,11 @@ function ThreadSettingsOptionsItem(props: {
         })}
         {session.environmentId &&
         selectedProvider?.driver === "claudeAgent" &&
-        !session.displayedDescriptors.some(({ id }) => id === CLAUDE_AUTO_COMPACT_OPTION_ID) ? (
+        !selectedProvider.models.some((model) =>
+          model.capabilities?.optionDescriptors?.some(
+            ({ id }) => id === CLAUDE_AUTO_COMPACT_OPTION_ID,
+          ),
+        ) ? (
           <AccountCompactOption
             environmentId={session.environmentId}
             instanceId={selectedProvider.instanceId}
