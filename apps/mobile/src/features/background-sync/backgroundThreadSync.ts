@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { requireOptionalNativeModule } from "expo";
 
@@ -17,15 +18,23 @@ const CONNECT_LIMIT_MS = 30_000;
 const QUIET_MS = 5_000;
 
 function followConnections(): { readonly connected: () => boolean; readonly stop: () => void } {
-  const { entries } = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
-  const atoms = [...entries].flatMap(([environmentId, entry]) =>
-    entry.enabled ? [environmentSession.preparedConnectionValueAtom(environmentId)] : [],
-  );
-  const releases = atoms.map((atom) => appAtomRegistry.mount(atom));
+  const releases = new Map<EnvironmentId, () => void>();
   return {
-    connected: () => atoms.every((atom) => Option.isSome(appAtomRegistry.get(atom))),
+    connected: () => {
+      // Android can start the app for this task, and then the saved environments load meanwhile.
+      const { isReady, entries } = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
+      if (!isReady) return false;
+      let connected = true;
+      for (const [environmentId, entry] of entries) {
+        if (!entry.enabled) continue;
+        const atom = environmentSession.preparedConnectionValueAtom(environmentId);
+        if (!releases.has(environmentId)) releases.set(environmentId, appAtomRegistry.mount(atom));
+        if (Option.isNone(appAtomRegistry.get(atom))) connected = false;
+      }
+      return connected;
+    },
     stop: () => {
-      for (const release of releases) release();
+      for (const release of releases.values()) release();
     },
   };
 }
