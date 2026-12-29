@@ -12,7 +12,16 @@ import type { DownloadRecord } from "./downloadModel";
 /** Signed URLs last an hour. One still valid needs no connection to the environment. */
 const URL_REUSE_MS = 50 * 60_000;
 const CONNECTION_WAIT_MS = 20_000;
-const urls = new Map<string, { readonly url: string; readonly at: number }>();
+const urls = new Map<
+  string,
+  { readonly url: string; readonly at: number; readonly httpBaseUrl: string | null }
+>();
+
+/** Null while disconnected. */
+const currentBaseUrl = (environmentId: EnvironmentId) =>
+  Option.getOrNull(
+    appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
+  )?.httpBaseUrl ?? null;
 
 /** Runs `work` once the environment is connected, or returns null when that takes too long. */
 async function whileConnected<A>(
@@ -45,7 +54,10 @@ export const resolveDownloadUrl: DownloadManagerDeps["resolveUrl"] = async (
   { fresh, signal },
 ) => {
   const known = urls.get(record.id);
-  if (!fresh && known && Date.now() - known.at < URL_REUSE_MS) return known.url;
+  // The phone may have reached the computer another way since, such as from Wi-Fi to Tailscale.
+  const baseUrl = currentBaseUrl(record.environmentId);
+  const sameRoute = baseUrl === null || baseUrl === known?.httpBaseUrl;
+  if (!fresh && known && sameRoute && Date.now() - known.at < URL_REUSE_MS) return known.url;
   const url = await whileConnected(record.environmentId, signal, () =>
     refreshAssetUrl(
       record.environmentId,
@@ -58,7 +70,13 @@ export const resolveDownloadUrl: DownloadManagerDeps["resolveUrl"] = async (
       signal,
     ),
   );
-  if (url !== null) urls.set(record.id, { url, at: Date.now() });
+  if (url !== null) {
+    urls.set(record.id, {
+      url,
+      at: Date.now(),
+      httpBaseUrl: currentBaseUrl(record.environmentId),
+    });
+  }
   return url;
 };
 
