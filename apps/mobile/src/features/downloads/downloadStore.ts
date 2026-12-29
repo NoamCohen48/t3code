@@ -29,14 +29,22 @@ const encodeStored = Schema.encodeSync(StoredDownloadJson);
 const rootDirectory = () => new Directory(Paths.document, "downloads");
 const directoryOf = (id: string) => new Directory(rootDirectory(), id);
 
+/** Null, after cleaning up, for a folder without a record or a finished one without its file. */
 async function readDownload(directory: Directory) {
+  const finished = new File(directory, FINISHED_FILE).exists;
   const text = await new File(directory, RECORD_FILE).text().catch(() => "");
   const stored = Option.getOrNull(decodeStored(text));
-  if (stored === null) return null;
+  if (stored === null) {
+    // Never deletes a finished file over a record that could not be read this time.
+    if (!finished) directory.delete();
+    return null;
+  }
   const { fileName, ...request } = stored;
-  const finished = new File(directory, FINISHED_FILE).exists;
   const file = new File(directory, "file", fileName);
-  if (finished && !file.exists) return null;
+  if (finished && !file.exists) {
+    directory.delete();
+    return null;
+  }
   return {
     record: { ...request, id: directory.name, fileUri: file.uri } satisfies DownloadRecord,
     finished,
@@ -48,14 +56,7 @@ export const downloadStore: DownloadStore = {
     const root = rootDirectory();
     if (!root.exists) return [];
     const directories = root.list().filter((entry) => entry instanceof Directory);
-    const found = await Promise.all(
-      directories.map(async (directory) => {
-        const download = await readDownload(directory);
-        // A folder the app was closed on before its record was written, or one missing its file.
-        if (download === null) directory.delete();
-        return download;
-      }),
-    );
+    const found = await Promise.all(directories.map(readDownload));
     return found.filter((download) => download !== null);
   },
   create: (request) => {
