@@ -9,6 +9,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { backgroundWait, holdBackground } from "./backgroundHold";
 import { makeDownloadManager } from "./downloadManager";
 import { type Download, downloadKey, type DownloadRequest, type Downloads } from "./downloadModel";
+import { askToShowDownloadNotices } from "./downloadNotice";
 import { downloadStore } from "./downloadStore";
 import { resolveDownloadUrl, transferDownload } from "./downloadTransfer";
 
@@ -83,8 +84,12 @@ export function useDownload(
 }
 
 /** Starts a download, or continues a stopped one. It goes on whatever screen shows. */
-export const startDownload = (request: DownloadRequest) =>
-  void whenLoaded().then(() => manager.start(request));
+export function startDownload(request: DownloadRequest): void {
+  void whenLoaded().then(() => {
+    manager.start(request);
+    askToShowDownloadNotices();
+  });
+}
 
 export const removeDownload = manager.remove;
 export const removeDownloadedFiles = manager.removeDownloaded;
