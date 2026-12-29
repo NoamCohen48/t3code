@@ -2,6 +2,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   withRememberedModelOptions,
   withStoredModelOptions,
+  withThreadOptions,
 } from "@t3tools/client-runtime/model-option-memory";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import {
@@ -778,7 +779,10 @@ function ModelPickerContent() {
       const remembered = withRememberedModelOptions(readPreferences().modelOptionMemory, pick);
       const { stored } = threadPicks;
       return normalizeSelectionOptions(
-        stored ? withStoredModelOptions(remembered, stored) : remembered,
+        withThreadOptions(
+          stored ? withStoredModelOptions(remembered, stored) : remembered,
+          selection,
+        ),
         driver,
         capabilities,
       );

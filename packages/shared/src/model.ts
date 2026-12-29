@@ -289,6 +289,8 @@ export function getProviderOptionStatedValue(
   );
 }
 
+export const CLAUDE_AUTO_COMPACT_OPTION_ID = "autoCompactWindow";
+
 /** The variant choice that sends no variant; distinct from any variant name a provider defines. */
 export const DEFAULT_VARIANT_CHOICE_ID = "t3:default";
 

@@ -3115,6 +3115,9 @@ export function makeClaudeQueryOptions(input: {
           ...(typeof querySettings === "object" && querySettings !== null ? querySettings : {}),
           autoCompactWindow: Number(autoCompactWindow),
         } as ClaudeSdkSettings);
+  // Claude Code ranks this env var above the autoCompactWindow setting. A thread's own window goes
+  // only here, because a live session can clear the env var but keeps the setting it started with.
+  const autoCompactWindowEnv = compiledSelection.autoCompactWindow ?? autoCompactWindow;
   // Claude Code expands a bare alias to its own model, so a custom model with an alias's name
   // pins the alias to itself.
   const aliasOverrideEnv =
@@ -3128,7 +3131,7 @@ export function makeClaudeQueryOptions(input: {
   const effectiveQuerySettings =
     (input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
-      autoCompactWindow === undefined) ||
+      autoCompactWindowEnv === undefined) ||
     typeof compactQuerySettings === "string"
       ? compactQuerySettings
       : ({
@@ -3136,10 +3139,9 @@ export function makeClaudeQueryOptions(input: {
           env: {
             ...compactQuerySettings?.env,
             ...aliasOverrideEnv,
-            // Claude Code ranks this env var above the autoCompactWindow setting.
-            ...(autoCompactWindow === undefined
+            ...(autoCompactWindowEnv === undefined
               ? {}
-              : { CLAUDE_CODE_AUTO_COMPACT_WINDOW: autoCompactWindow }),
+              : { CLAUDE_CODE_AUTO_COMPACT_WINDOW: autoCompactWindowEnv }),
             ...(input.toolSearchOverride === undefined
               ? {}
               : { ENABLE_TOOL_SEARCH: input.toolSearchOverride }),
@@ -6288,7 +6290,7 @@ interface ActiveClaudeTurnContext {
   input: ProviderAdapter.ProviderAdapterTurnInput;
   // Loaded at turn start; a catalog refresh applies from the next turn.
   readonly modelCatalog: ClaudeModelCatalog;
-  readonly autoCompactWindow: string;
+  autoCompactWindow: string;
   readonly canPrepareCompaction: Deferred.Deferred<boolean>;
   nativeThreadId: string;
   readonly nativeTurnId: string;
@@ -6488,6 +6490,8 @@ interface ClaudeLiveQueryContext {
   selection: CompiledClaudeModelSelection;
   // A model change made during a turn; applied when the turn settles, before a wake can start.
   pendingSelection: CompiledClaudeModelSelection | undefined;
+  // A window was sent without an answer, so the process may have it or the one before.
+  autoCompactWindowUncertain?: boolean;
   readonly program: string | undefined;
   readonly startedWithApiModelId: string;
   readonly closed: Deferred.Deferred<void, never>;
@@ -7252,11 +7256,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     Effect.provideService(Path.Path, path),
   );
 
+  /**
+   * `window` is the point in effect, or "" for Claude's own. `env` is what a live session needs in
+   * CLAUDE_CODE_AUTO_COMPACT_WINDOW to get it: "" where Claude reads its settings, which can differ by
+   * model, so a later model change still finds that model's window.
+   */
   const resolveAutoCompactWindow = Effect.fn("ClaudeAdapter.resolveAutoCompactWindow")(function* (
     cwd: string | null,
-    modelSelection: ModelSelection,
+    selection: Pick<CompiledClaudeModelSelection, "apiModelId" | "autoCompactWindow">,
     launchArgSettings: ClaudeSdkSettings | undefined,
   ) {
+    // Sent even while auto-compaction is off, so it holds if that is turned back on.
+    const chosen = selection.autoCompactWindow ?? adapterOptions.settings.autoCompactWindow;
     const launchEnvString = (name: string) => {
       const value = launchArgSettings?.env?.[name];
       return typeof value === "string" ? value : undefined;
@@ -7267,7 +7278,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       isClaudeEnvTruthy(launchEnvString("DISABLE_AUTO_COMPACT")) ||
       launchArgSettings?.autoCompactEnabled === false
     ) {
-      return "";
+      return { window: "", env: chosen };
     }
     const { contents, readEnv } = yield* readSettingsSnapshot(cwd, launchArgSettings);
     // With auto-compaction off Claude never compacts, so there is no threshold to report.
@@ -7275,7 +7286,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       isClaudeEnvTruthy(readEnv("DISABLE_COMPACT")) ||
       isClaudeEnvTruthy(readEnv("DISABLE_AUTO_COMPACT"))
     ) {
-      return "";
+      return { window: "", env: chosen };
     }
     const compactSources = [
       launchArgSettings,
@@ -7284,9 +7295,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     const explicitEnabled = compactSources.find(
       (entry) => typeof entry?.autoCompactEnabled === "boolean",
     );
-    if (explicitEnabled?.autoCompactEnabled === false) return "";
-    if (adapterOptions.settings.autoCompactWindow !== "")
-      return adapterOptions.settings.autoCompactWindow;
+    if (explicitEnabled?.autoCompactEnabled === false) return { window: "", env: chosen };
+    if (chosen !== "") return { window: chosen, env: chosen };
     const validWindow = (value: unknown) => {
       const selected = Option.getOrUndefined(decodeClaudeCompactWindow(value));
       return typeof selected === "number" && selected >= 100_000 && selected <= 1_000_000
@@ -7297,8 +7307,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     const envValue = readEnv("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
     const envWindow =
       envValue === undefined ? undefined : validWindow(parseClaudeEnvTokenCount(envValue));
-    if (envWindow !== undefined) return envWindow;
-    const model = compileClaudeModelSelection(modelSelection).apiModelId.replace(/\[1m\]$/i, "");
+    if (envWindow !== undefined) return { window: envWindow, env: envWindow };
+    const model = selection.apiModelId.replace(/\[1m\]$/i, "");
     const windowFrom = (settings: unknown) => {
       if (typeof settings !== "object" || settings === null) return undefined;
       const models = Reflect.get(settings, "modelSettings");
@@ -7314,9 +7324,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     };
     for (const entry of compactSources) {
       const value = windowFrom(entry);
-      if (value !== undefined) return value;
+      if (value !== undefined) return { window: value, env: "" };
     }
-    return "";
+    return { window: "", env: "" };
   });
 
   const userInvocableSkills = (cwd: string | null) =>
@@ -14345,6 +14355,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     { ...selection, model: to },
                     yield* routedCatalogFor(liveQuery),
                   ),
+                  autoCompactWindow: liveQuery.selection.autoCompactWindow,
                   queryIdentity: "",
                 };
                 autoCompactThresholds.delete(liveQuery.nativeThreadId);
@@ -16487,6 +16498,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const running = yield* Ref.get(activeTurn);
             if (running !== null) running.fastRequested = false;
           }
+          // An empty value makes Claude read its settings again, so clearing needs no new process.
+          const autoCompactWindow =
+            live.autoCompactWindowUncertain !== true &&
+            live.selection.autoCompactWindow === selection.autoCompactWindow
+              ? undefined
+              : yield* resolveAutoCompactWindow(
+                  live.settingsCwd,
+                  selection,
+                  live.launchArgSettings,
+                );
+          if (autoCompactWindow !== undefined) live.autoCompactWindowUncertain = true;
           // Preserve launcher-selected models unless the model changed or a failed update left it unknown.
           yield* (
             live.selection.queryIdentity === "" ||
@@ -16495,7 +16517,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : Effect.void
           ).pipe(
             Effect.andThen(
-              live.query.applyFlagSettings(claudeLiveSelectionFlagSettings(selection)),
+              live.query.applyFlagSettings({
+                ...claudeLiveSelectionFlagSettings(selection),
+                ...(autoCompactWindow === undefined
+                  ? {}
+                  : { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: autoCompactWindow.env } }),
+              }),
             ),
             Effect.tapError(() =>
               Effect.sync(() => {
@@ -16505,10 +16532,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ),
           );
           live.selection = selection;
+          live.autoCompactWindowUncertain = false;
           autoCompactThresholds.delete(live.nativeThreadId);
           // The running turn reads the new model's point on its next usage.
           const turn = yield* Ref.get(activeTurn);
-          if (turn !== null) autoCompactThresholdReads.delete(turn);
+          if (turn !== null) {
+            autoCompactThresholdReads.delete(turn);
+            if (autoCompactWindow !== undefined) turn.autoCompactWindow = autoCompactWindow.window;
+          }
         });
         const applySelectionLive = (
           live: ClaudeLiveQueryContext,
@@ -17450,9 +17481,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               querySession.nativeThreadId,
               turnInput.appThread.title,
             );
-            const autoCompactWindow = yield* resolveAutoCompactWindow(
+            const { window: autoCompactWindow } = yield* resolveAutoCompactWindow(
               querySession.settingsCwd,
-              turnInput.modelSelection,
+              {
+                apiModelId: compileClaudeModelSelection(turnInput.modelSelection).apiModelId,
+                autoCompactWindow: querySession.selection.autoCompactWindow,
+              },
               querySession.launchArgSettings,
             );
             const context: ActiveClaudeTurnContext = {

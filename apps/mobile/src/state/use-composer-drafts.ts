@@ -1,6 +1,7 @@
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { withoutThreadOptions } from "@t3tools/client-runtime/model-option-memory";
 import { withoutVoiceReferences } from "@t3tools/client-runtime/user-message";
 import {
   type AttachmentAddition,
@@ -1619,7 +1620,7 @@ function updateComposerDrafts(
 }
 
 export function setStickyComposerModelSelection(modelSelection: ModelSelection): void {
-  appAtomRegistry.set(stickyComposerModelSelectionAtom, modelSelection);
+  appAtomRegistry.set(stickyComposerModelSelectionAtom, withoutThreadOptions(modelSelection));
   schedulePersistComposerState();
 }
 

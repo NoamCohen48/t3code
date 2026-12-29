@@ -1,3 +1,4 @@
+import { withoutThreadOptions } from "@t3tools/client-runtime/model-option-memory";
 import {
   composerFileAttachmentMimeType,
   composerImageDedupKey,
@@ -3501,7 +3502,8 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           });
         },
         setStickyModelSelection: (modelSelection) => {
-          const normalized = normalizeModelSelection(modelSelection);
+          const picked = normalizeModelSelection(modelSelection);
+          const normalized = picked && withoutThreadOptions(picked);
           set((state) => {
             if (!normalized) {
               return state;
@@ -3730,19 +3732,22 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               // Traits for another shown model belong in per-model memory only;
               // the sticky selection keeps its own model's traits.
               const appliesToSticky = rememberedModel === stickyBase.model;
-              if (providerOpts) {
+              const stickyOpts = withoutThreadOptions(
+                createModelSelection(instanceKey, rememberedModel, providerOpts),
+              ).options;
+              if (stickyOpts) {
                 if (appliesToSticky) {
                   nextStickyMap[instanceKey] = createModelSelection(
                     instanceKey,
                     stickyBase.model,
-                    providerOpts,
+                    stickyOpts,
                   );
                 }
                 nextOptionsByModel = {
                   ...state.stickyOptionsByModelByProvider,
                   [instanceKey]: {
                     ...state.stickyOptionsByModelByProvider[instanceKey],
-                    [rememberedModel]: providerOpts,
+                    [rememberedModel]: stickyOpts,
                   },
                 };
               } else {

@@ -8,6 +8,7 @@ import type {
 import type { ModelInfo as ClaudeModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import * as Option from "effect/Option";
 import {
+  CLAUDE_AUTO_COMPACT_OPTION_ID,
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
@@ -26,6 +27,14 @@ import { BUNDLED_MODEL_MANIFEST, resolveProviderCatalog } from "./ModelManifest.
 
 const CLAUDE = ProviderDriverKind.make("claudeAgent");
 const EMPTY_CAPABILITIES: ModelCapabilities = { optionDescriptors: [] };
+const CLAUDE_AUTO_COMPACT_WINDOWS = [
+  [100_000, "100K"],
+  [200_000, "200K"],
+  [300_000, "300K"],
+  [400_000, "400K"],
+  [600_000, "600K"],
+  [1_000_000, "1M"],
+] as const;
 
 export interface ClaudeCatalogModel {
   readonly model: ServerProviderModel;
@@ -50,9 +59,13 @@ function tryResolveClaudeModelCatalog(
     const adapter = decodeClaudeModelAdapter(entry.adapter ?? {});
     if (Option.isNone(profile) || Option.isNone(adapter)) return null;
     const model = ModelCatalog.catalogServerModel(resolved, entry);
+    const runtime = profile.value.claudeCode ?? {};
     models.push({
-      model: { ...model, capabilities: withUltracodeToggle(model.capabilities) },
-      runtime: profile.value.claudeCode ?? {},
+      model: {
+        ...model,
+        capabilities: withAutoCompactWindow(withUltracodeToggle(model.capabilities), runtime),
+      },
+      runtime,
       compatibility: adapter.value.claudeCode ?? {},
     });
   }
@@ -104,6 +117,34 @@ export function withUltracodeToggle(
         ...(ultracodeByDefault ? { currentValue: true } : {}),
       },
     ),
+  };
+}
+
+/** Defined here, not in the manifest, because released servers read that from main and would ignore a pick. */
+function withAutoCompactWindow(
+  capabilities: ModelCapabilities | null,
+  runtime: ClaudeCodeProfile,
+): ModelCapabilities | null {
+  const contextTokens =
+    runtime.fixedContextWindowTokens ??
+    Math.max(0, ...Object.values(runtime.contextWindowTokens ?? {}));
+  if (contextTokens <= 200_000) return capabilities;
+  return {
+    ...capabilities,
+    optionDescriptors: [
+      ...(capabilities?.optionDescriptors ?? []),
+      {
+        id: CLAUDE_AUTO_COMPACT_OPTION_ID,
+        label: "Auto-compact",
+        type: "select",
+        options: [
+          { id: "default", label: "Provider setting", isDefault: true },
+          ...CLAUDE_AUTO_COMPACT_WINDOWS.filter(([tokens]) => tokens <= contextTokens).map(
+            ([tokens, label]) => ({ id: String(tokens), label }),
+          ),
+        ],
+      },
+    ],
   };
 }
 

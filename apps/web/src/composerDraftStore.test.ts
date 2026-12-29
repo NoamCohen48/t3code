@@ -1840,6 +1840,34 @@ describe("composerDraftStore modelSelection", () => {
     );
   });
 
+  it("keeps a thread's auto-compact window out of the options other threads start with", () => {
+    const store = useComposerDraftStore.getState();
+    const effort = { id: "effort", value: "max" };
+    const window = { id: "autoCompactWindow", value: "100000" };
+    store.setProviderModelOptions(threadRef, CLAUDE_AGENT_DRIVER, [effort, window], {
+      model: "claude-opus-5-6",
+      persistSticky: true,
+    });
+
+    const state = useComposerDraftStore.getState();
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CLAUDE_AGENT_INSTANCE]
+        ?.options,
+    ).toEqual([effort, window]);
+    expect(state.stickyOptionsByModelByProvider[CLAUDE_AGENT_INSTANCE]).toEqual({
+      "claude-opus-5-6": [effort],
+    });
+    store.setStickyModelSelection({
+      instanceId: CLAUDE_AGENT_INSTANCE,
+      model: "claude-opus-5-6",
+      options: [effort, window],
+    });
+    expect(
+      useComposerDraftStore.getState().stickyModelSelectionByProvider[CLAUDE_AGENT_INSTANCE]
+        ?.options,
+    ).toEqual([effort]);
+  });
+
   describe("seeded draft model on a started thread", () => {
     const providers: ReadonlyArray<ServerProvider> = [
       {

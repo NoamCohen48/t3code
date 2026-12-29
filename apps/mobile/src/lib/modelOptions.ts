@@ -15,7 +15,10 @@ import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerConfig as T3ServerConfig } from "@t3tools/contracts/server";
 import { resolveReportedProviderEnabled } from "@t3tools/contracts/settings";
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
-import { withStoredModelOptions } from "@t3tools/client-runtime/model-option-memory";
+import {
+  withStoredModelOptions,
+  withThreadOptions,
+} from "@t3tools/client-runtime/model-option-memory";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
@@ -333,9 +336,10 @@ export function resolveThreadModelSelection(
 export function withStoredThreadModelOptions(
   option: ModelOption,
   stored: ModelSelection,
+  shown: ModelSelection,
 ): ModelSelection {
   return normalizeSelectionOptions(
-    withStoredModelOptions(option.selection, stored),
+    withThreadOptions(withStoredModelOptions(option.selection, stored), shown),
     option.providerDriver,
     option.capabilities,
   );

@@ -1,3 +1,4 @@
+import { withThreadOptions } from "@t3tools/client-runtime/model-option-memory";
 import { ActiveNewTaskContext, ActiveNewTaskEnvironmentContext } from "../../state/active-new-task";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -531,7 +532,10 @@ export function NewTaskFlowProvider(
       return;
     }
     const selection = normalizeSelectionOptions(
-      options ? { ...option.selection, options } : withRememberedModelOptions(option.selection),
+      withThreadOptions(
+        options ? { ...option.selection, options } : withRememberedModelOptions(option.selection),
+        selectedModel,
+      ),
       option.providerDriver,
       option.capabilities,
     );

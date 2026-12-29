@@ -1,5 +1,6 @@
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  CLAUDE_AUTO_COMPACT_OPTION_ID,
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
   getProviderOptionDescriptors,
@@ -24,6 +25,8 @@ export interface CompiledClaudeModelSelection {
   readonly effort: string | undefined;
   readonly promptEffort: string | undefined;
   readonly settings: Readonly<Record<string, boolean>>;
+  /** The thread's own window in tokens. Undefined follows the provider instance. */
+  readonly autoCompactWindow: string | undefined;
   /** The alias of a custom model named like one, which Claude Code would otherwise expand. */
   readonly pinnedAlias: string | undefined;
   readonly queryIdentity: string;
@@ -52,6 +55,11 @@ export function compileClaudeModelSelection(
       ? getModelSelectionBooleanOptionValue(selection, "thinking")
       : undefined;
   const ultracode = descriptors.find((descriptor) => descriptor.id === "ultracode")?.currentValue;
+  const autoCompact = descriptors.find(
+    (descriptor) => descriptor.id === CLAUDE_AUTO_COMPACT_OPTION_ID,
+  )?.currentValue;
+  const autoCompactWindow =
+    typeof autoCompact === "string" && /^\d+$/.test(autoCompact) ? autoCompact : undefined;
   const settings = {
     ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
     ...(typeof fastMode === "boolean" ? { fastMode } : {}),
@@ -70,11 +78,13 @@ export function compileClaudeModelSelection(
     effort,
     promptEffort,
     settings,
+    autoCompactWindow,
     pinnedAlias,
     queryIdentity: JSON.stringify({
       apiModelId,
       effort: effort ?? null,
       settings,
+      autoCompactWindow: autoCompactWindow ?? null,
       pinnedAlias: pinnedAlias ?? null,
     }),
   };

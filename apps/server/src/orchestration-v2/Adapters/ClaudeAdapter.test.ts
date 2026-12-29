@@ -4757,10 +4757,10 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
   );
 
   it.effect(
-    "applies live model/effort/fast changes beside a background shell, but refuses thinking or cleared effort",
+    "applies live model/effort/fast/auto-compact changes beside a background shell, but refuses thinking or cleared effort",
     () =>
       Effect.gen(function* () {
-        const h = yield* makeClaudeHarness();
+        const h = yield* makeClaudeHarness({ settings: AUTO_COMPACT_CLAUDE_SETTINGS });
         const opus: ModelSelection = {
           instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
           model: "claude-opus-5-5",
@@ -4790,16 +4790,41 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         yield* h.finishTurn();
 
         yield* h.startTurn("Request 4", {
-          modelSelection: { ...opus, model: "claude-sonnet-4-6" },
+          modelSelection: {
+            ...opus,
+            model: "claude-sonnet-4-6",
+            options: [{ id: "autoCompactWindow", value: "600000" }],
+          },
+        });
+        yield* h.finishTurn();
+
+        yield* h.startTurn("Request 5", {
+          modelSelection: {
+            ...opus,
+            model: "claude-sonnet-4-6",
+            options: [{ id: "autoCompactWindow", value: "default" }],
+          },
         });
         yield* h.finishTurn();
         assert.deepEqual(h.claude.selectionWrites(), [
           { effortLevel: "high", fastMode: true, ultracode: true },
           { model: "claude-sonnet-4-6" },
-          { effortLevel: "high", fastMode: null, ultracode: null },
+          {
+            effortLevel: "high",
+            fastMode: null,
+            ultracode: null,
+            env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "600000" },
+          },
+          {
+            effortLevel: "high",
+            fastMode: null,
+            ultracode: null,
+            // Back to the instance's window, which the thread's pick had overridden.
+            env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000" },
+          },
         ]);
         assert.strictEqual(h.claude.latestOptions(), originalOpts);
-        assert.lengthOf(h.claude.offers(), 4);
+        assert.lengthOf(h.claude.offers(), 5);
 
         for (const selection of [
           CLAUDE_TEST_RESTART_MODEL_SELECTION,
@@ -5049,6 +5074,37 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         { model: "claude-opus-4-8" },
         { effortLevel: "high", fastMode: false, ultracode: null },
       ]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("clears a thread's auto-compact window after a fallback to a model without one", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ settings: AUTO_COMPACT_CLAUDE_SETTINGS });
+      const opus: ModelSelection = {
+        instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
+        model: "claude-opus-5-5",
+        options: [{ id: "autoCompactWindow", value: "100000" }],
+      };
+      yield* h.startTurn("Hello.", { modelSelection: opus });
+      yield* h.claude.emitAndWait({
+        type: "system",
+        subtype: "model_refusal_fallback",
+        trigger: "refusal",
+        direction: "retry",
+        scope: "session",
+        original_model: "claude-opus-5-5",
+        fallback_model: "claude-opus-4-5",
+        request_id: null,
+        content: "Switched to Claude Opus 4.5",
+        uuid: "00000000-0000-4000-8000-000000000003",
+        session_id: NATIVE_SESSION,
+      } satisfies SDKMessage);
+      yield* h.finishTurn();
+      yield* h.startTurn("Continue.", { modelSelection: { ...opus, model: "claude-opus-4-5" } });
+      assert.equal(h.claude.processCount(), 1);
+      assert.deepInclude(h.claude.selectionWrites().at(-1), {
+        env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000" },
+      });
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -7314,6 +7370,39 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("clearing a thread's auto-compact window leaves per-model settings to Claude", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-compact-" });
+      yield* fileSystem.writeFileString(
+        path.join(home, "settings.json"),
+        '{"modelSettings":{"claude-opus-5-5":{"autoCompactWindow":250000}}}',
+      );
+      const h = yield* makeClaudeHarness({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: home },
+      });
+      for (const value of ["600000", "default"]) {
+        yield* h.startTurn(value, {
+          modelSelection: {
+            instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
+            model: "claude-opus-5-5",
+            options: [{ id: "autoCompactWindow", value }],
+          },
+        });
+        // A new process starts with the thread's window, only in the env so clearing can undo it.
+        const launch = h.claude.latestOptions()?.settings;
+        assert.deepNestedInclude(launch, { "env.CLAUDE_CODE_AUTO_COMPACT_WINDOW": "600000" });
+        assert.notProperty(launch, "autoCompactWindow");
+        yield* h.finishTurn();
+      }
+      // Sending 250000 would keep Opus's window after a switch to another model.
+      assert.deepInclude(h.claude.selectionWrites().at(-1), {
+        env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "" },
+      });
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect.each([
     {
       name: "default unset",
@@ -7326,6 +7415,13 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       autoCompactWindow: "150000",
       model: "claude-sonnet-4-6",
       threshold: 117_000,
+    },
+    {
+      name: "thread's own window",
+      autoCompactWindow: "150000",
+      model: "claude-opus-5-5",
+      options: [{ id: "autoCompactWindow", value: "600000" }],
+      threshold: 567_000,
     },
     {
       name: "project settings override",
@@ -7366,7 +7462,11 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
         },
         ...("environment" in row ? { environment: row.environment } : {}),
         runtimePolicy: { cwd: project },
-        modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: row.model },
+        modelSelection: {
+          ...CLAUDE_TEST_MODEL_SELECTION,
+          model: row.model,
+          ...("options" in row ? { options: row.options } : {}),
+        },
       });
       yield* h.startTurn("Continue.");
       const usage = {

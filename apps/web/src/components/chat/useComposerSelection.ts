@@ -1,3 +1,4 @@
+import { withThreadOptions } from "@t3tools/client-runtime/model-option-memory";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -219,7 +220,10 @@ export function useComposerSelection(input: ComposerSelectionInput) {
           ? threadSelection.options
           : undefined;
     const nextModelSelection = normalizeSelectionOptions(
-      createModelSelection(instanceId, resolvedModel, pickOptions),
+      withThreadOptions(
+        createModelSelection(instanceId, resolvedModel, pickOptions),
+        shownSelection,
+      ),
       entry?.driver,
       entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
     );

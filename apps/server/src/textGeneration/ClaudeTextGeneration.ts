@@ -44,6 +44,7 @@ import {
   readClaudeUserSettings,
 } from "../provider/Drivers/ClaudeSkills.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
+import { compileClaudeModelSelection } from "../claudeModelOptions.ts";
 import * as ServerConfig from "../config.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;
@@ -297,9 +298,14 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       ...(fastMode ? { fastMode: true } : {}),
       ...(typeof ultracode === "boolean" ? { ultracode } : {}),
     };
+    const { autoCompactWindow } = compileClaudeModelSelection(resolvedModelSelection, catalog);
     const settingsJson = yield* encodeJsonForOperation(
       operation,
-      settings,
+      autoCompactWindow === undefined
+        ? settings
+        : deepMerge<Record<string, unknown>>(settings, {
+            env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: autoCompactWindow },
+          }),
       "Failed to encode Claude CLI settings.",
     );
     // The user's settings can hold credentials; a file keeps them out of the process list.

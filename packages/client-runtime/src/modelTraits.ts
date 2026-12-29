@@ -1,6 +1,7 @@
 import type { ProviderOptionChoice, ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  CLAUDE_AUTO_COMPACT_OPTION_ID,
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
@@ -126,6 +127,8 @@ export function buildTraitsTriggerDisplay(
   let ultracodeLabelIndex = -1;
   const labels: Array<string> = [];
   for (const descriptor of input.descriptors) {
+    // A bare "600K" beside the model reads as its context window. The menu and context meter show it.
+    if (descriptor.id === CLAUDE_AUTO_COMPACT_OPTION_ID) continue;
     if (descriptor.id === "fastMode" && descriptor.type === "boolean") {
       speedIcon = descriptor.currentValue === true ? "fast" : null;
       speedLabel = speedIcon ? "Fast" : resolve(msg({ context: "model speed tier" })`Normal`);
