@@ -23,6 +23,7 @@ import type { LegendListRenderItemProps } from "@legendapp/list/react-native";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import {
+  CLAUDE_AUTO_COMPACT_OPTION_ID,
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
 } from "@t3tools/shared/model";
@@ -74,6 +75,7 @@ import {
   rememberModelOptions,
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
+import { AccountCompactOption } from "./AccountCompactOption";
 import { ChatGptSharingStatus } from "./ChatGptSharingStatus";
 import { environmentCatalog } from "../../connection/catalog";
 import { useEnvironmentQuery } from "../../state/query";
@@ -909,6 +911,16 @@ function ThreadSettingsOptionsItem(props: {
             </Animated.View>
           );
         })}
+        {session.environmentId &&
+        selectedProvider?.driver === "claudeAgent" &&
+        !session.displayedDescriptors.some(({ id }) => id === CLAUDE_AUTO_COMPACT_OPTION_ID) ? (
+          <AccountCompactOption
+            environmentId={session.environmentId}
+            instanceId={selectedProvider.instanceId}
+          >
+            {(menu) => <OptionMenu {...menu} />}
+          </AccountCompactOption>
+        ) : null}
         <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
           <OptionMenu
             isLast
