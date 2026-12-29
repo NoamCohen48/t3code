@@ -12,8 +12,8 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { clearClientCacheAtom, clientCacheSummaryAtom } from "../../state/client-cache-state";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
-import { downloadedFiles, downloadsSize } from "../downloads/downloadModel";
-import { downloadsAtom, removeDownloadedFiles } from "../downloads/downloads";
+import { downloadsSize, keptFiles } from "../downloads/downloadModel";
+import { downloadsAtom, removeKeptFiles } from "../downloads/downloads";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { DownloadedFileRow } from "./storage/DownloadedFileRow";
@@ -40,7 +40,7 @@ export function SettingsStorageRouteScreen() {
     }, [refreshCache, refreshUsage]),
   );
 
-  const files = downloadedFiles(downloads);
+  const files = keptFiles(downloads);
   const filesBytes = files.reduce((total, file) => total + file.receivedBytes, 0);
   const cacheBytes = cache?.payloadBytes ?? 0;
   const temporaryBytes = usage?.temporaryBytes ?? 0;
@@ -77,7 +77,7 @@ export function SettingsStorageRouteScreen() {
       message: gt`This frees ${{ size: formatBytes(filesBytes) }}. You can download the files again from their threads.`,
       confirmText: gt`Remove files`,
       destructive: true,
-      onConfirm: removeDownloadedFiles,
+      onConfirm: removeKeptFiles,
     });
   const confirmClearThreads = () =>
     Dialog.confirm({

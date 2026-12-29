@@ -8,6 +8,7 @@ import {
   type Downloads,
   type DownloadStatus,
   type DownloadStopReason,
+  keptFiles,
 } from "./downloadModel";
 
 const MAX_RUNNING = 4;
@@ -52,6 +53,11 @@ export interface DownloadManagerDeps {
 
 const httpStatus = (cause: unknown) =>
   Number(/HTTP (\d{3})/.exec(cause instanceof Error ? cause.message : "")?.[1] ?? 0);
+
+/** The server refuses the URL, or the file behind one it gave out earlier is gone. */
+const isGone = (cause: unknown) =>
+  [404, 410].includes(httpStatus(cause)) ||
+  (cause instanceof Error && "_tag" in cause && cause._tag === "AssetAttachmentNotFoundError");
 
 const isStorageFull = (cause: unknown) =>
   cause instanceof Error && /ENOSPC|no space left/i.test(cause.message);
@@ -115,8 +121,8 @@ export function makeDownloadManager(deps: DownloadManagerDeps) {
       deps.transfer({ url, fileUri: download.fileUri, offset, signal, onProgress }),
       signal,
     );
-    if (download.sizeBytes > 0 && deps.store.size(download) < download.sizeBytes) {
-      throw new Error("The download ended early.");
+    if (download.sizeBytes > 0 && deps.store.size(download) !== download.sizeBytes) {
+      throw new Error("The download has the wrong size.");
     }
   };
 
@@ -136,9 +142,8 @@ export function makeDownloadManager(deps: DownloadManagerDeps) {
       } catch (cause) {
         if (signal.aborted) throw cause;
         if (isStorageFull(cause)) return "storage";
-        const status = httpStatus(cause);
-        if (status === 404 || status === 410) return "unavailable";
-        fresh = status !== 0;
+        if (isGone(cause)) return "unavailable";
+        fresh = httpStatus(cause) !== 0;
         const received = deps.store.size(download);
         update(key, { receivedBytes: received });
         failures = received > before ? 1 : failures + 1;
@@ -195,6 +200,9 @@ export function makeDownloadManager(deps: DownloadManagerDeps) {
     for (const key of keys) {
       const job = jobs.get(key);
       jobs.delete(key);
+      // Left in line, it would run beside a new download of the same file.
+      const place = queue.indexOf(key);
+      if (place !== -1) queue.splice(place, 1);
       job?.controller.abort();
       job?.hold.end();
       const download = downloads.get(key);
@@ -247,11 +255,8 @@ export function makeDownloadManager(deps: DownloadManagerDeps) {
     /** Cancels a running download, or deletes a finished one, with its file. */
     remove: (target: Pick<DownloadRequest, "environmentId" | "attachmentId">) =>
       remove([downloadKey(target)]),
-    /** Deletes finished files only. */
-    removeDownloaded: () =>
-      remove(
-        [...downloads].flatMap(([key, { status }]) => (status._tag === "Downloaded" ? [key] : [])),
-      ),
+    /** Deletes every file except those still downloading. */
+    removeKept: () => remove(keptFiles(downloads).map(downloadKey)),
     removeEnvironment: (environmentId: EnvironmentId) =>
       remove(
         [...downloads].flatMap(([key, download]) =>

@@ -44,10 +44,10 @@ export function downloadFraction(download: Download): number {
   return Math.min(1, download.receivedBytes / download.sizeBytes);
 }
 
-/** Largest first, so the files worth deleting come first. */
-export function downloadedFiles(downloads: Downloads): ReadonlyArray<Download> {
+/** What can be deleted: finished files and stopped ones, largest first. */
+export function keptFiles(downloads: Downloads): ReadonlyArray<Download> {
   return [...downloads.values()]
-    .filter((download) => download.status._tag === "Downloaded")
+    .filter(({ status }) => status._tag === "Downloaded" || status._tag === "Stopped")
     .sort((left, right) => right.receivedBytes - left.receivedBytes);
 }
 

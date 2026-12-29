@@ -8,6 +8,7 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { PierreEntryIcon } from "../../../components/PierreEntryIcon";
 import { useFormattingLocale } from "../../../i18n/formattingLocale";
+import { downloadDetail } from "../../downloads/downloadDetail";
 import type { Download } from "../../downloads/downloadModel";
 import { removeDownload } from "../../downloads/downloads";
 import { openDownload } from "../../downloads/openDownload";
@@ -22,6 +23,10 @@ export function DownloadedFileRow(props: {
   const { download } = props;
   const { name } = download;
   const size = formatAttachmentSize(download.receivedBytes, messages, locale);
+  const finished = download.status._tag === "Downloaded";
+  const detail = finished
+    ? size
+    : downloadDetail({ typeLabel: "", sizeBytes: download.sizeBytes }, download, messages, locale);
 
   const open = async () => {
     const result = await openDownload(download).catch(
@@ -46,8 +51,9 @@ export function DownloadedFileRow(props: {
     <View className="flex-row items-center">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt`Open ${{ name }}`}
-        accessibilityValue={{ text: size }}
+        accessibilityLabel={finished ? gt`Open ${{ name }}` : name}
+        accessibilityValue={{ text: detail }}
+        disabled={!finished}
         className="min-h-14 min-w-0 flex-1 flex-row items-center gap-3 py-2.5 pl-4 active:bg-subtle"
         onPress={() => void open()}
       >
@@ -57,7 +63,7 @@ export function DownloadedFileRow(props: {
             {name}
           </Text>
           <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-            {[size, props.environmentLabel].filter(Boolean).join(" · ")}
+            {[detail, props.environmentLabel].filter(Boolean).join(" · ")}
           </Text>
         </View>
       </Pressable>

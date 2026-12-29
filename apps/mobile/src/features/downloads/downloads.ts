@@ -92,6 +92,6 @@ export function startDownload(request: DownloadRequest): void {
 }
 
 export const removeDownload = manager.remove;
-export const removeDownloadedFiles = manager.removeDownloaded;
+export const removeKeptFiles = manager.removeKept;
 export const removeEnvironmentDownloads = (environmentId: EnvironmentId) =>
   whenLoaded().then(() => manager.removeEnvironment(environmentId));

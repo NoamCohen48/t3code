@@ -148,6 +148,18 @@ it("cancels one download without touching the others, and can start it again", a
   expect(test.transfers[2]!.offset).toBe(0);
 });
 
+it("runs a waiting download once after it was cancelled and started again", async () => {
+  const test = setup();
+  for (const id of ["a", "b", "c", "d", "e"]) test.manager.start(request(id));
+  test.manager.remove(request("e"));
+  test.manager.start(request("e"));
+  await settle();
+  test.transfers[0]!.finish();
+  test.transfers[1]!.finish();
+  await settle();
+  expect(test.transfers.filter(({ url }) => url.endsWith("/e"))).toHaveLength(1);
+});
+
 it("keeps finished files and continues unfinished ones after the app was closed", async () => {
   const record = (id: string): DownloadRecord => ({
     ...request(id),
@@ -168,7 +180,7 @@ it("keeps finished files and continues unfinished ones after the app was closed"
     ["https://host/half", 50],
   ]);
 
-  test.manager.removeDownloaded();
+  test.manager.removeKept();
   expect(test.status("done")).toBeNull();
   expect(test.status("half")).toEqual({ _tag: "Downloading" });
 });
