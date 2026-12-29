@@ -21,7 +21,7 @@ async function loadConfig(variant: string | undefined) {
 
 it.each(["prod"])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
   await expect(loadConfig(value)).rejects.toThrow(
-    "APP_VARIANT must be development, preview, or production.",
+    "APP_VARIANT must be development, preview, production, or personal.",
   );
 });
 
@@ -42,4 +42,10 @@ it.each([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+});
+
+it("keeps the personal app apart from the official one and its updates", async () => {
+  const config = await loadConfig("personal");
+  expect(config.android?.package).not.toContain("com.t3tools");
+  expect(config.updates?.enabled).toBe(false);
 });

@@ -3,7 +3,7 @@ import type { ExpoConfig } from "expo/config";
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
-type AppVariant = "development" | "preview" | "production";
+type AppVariant = "development" | "preview" | "production" | "personal";
 
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
@@ -71,6 +71,17 @@ const RELEASE_ASSETS = {
   androidNotificationColor: "#FFFFFF",
 } as const;
 
+const PERSONAL_ASSETS = {
+  appIcon: "./assets/personal/icon.png",
+  iosIcon: "./assets/personal/icon.png",
+  androidAdaptiveForeground: "./assets/personal/icon-foreground.png",
+  androidAdaptiveBackgroundColor: "#14342B",
+  androidAdaptiveBackgroundImage: undefined,
+  androidMonochromeIcon: "./assets/personal/icon-mark.png",
+  androidNotificationIcon: "./assets/personal/notification-icon.png",
+  androidNotificationColor: "#5EE0B0",
+} as const;
+
 const VARIANT_CONFIG = {
   development: {
     appName: "T3 Code Dev",
@@ -96,6 +107,14 @@ const VARIANT_CONFIG = {
     relyingParty: "clerk.t3.codes",
     assets: RELEASE_ASSETS,
   },
+  personal: {
+    appName: "Noam Code",
+    scheme: "noamcode",
+    iosBundleIdentifier: "io.github.noamcohen48.noamcode",
+    androidPackage: "io.github.noamcohen48.noamcode",
+    relyingParty: "clerk.t3.codes",
+    assets: PERSONAL_ASSETS,
+  },
 } as const;
 
 function resolveAppVariant(value: string | undefined): AppVariant {
@@ -103,11 +122,12 @@ function resolveAppVariant(value: string | undefined): AppVariant {
     case "development":
     case "preview":
     case "production":
+    case "personal":
       return value;
     case undefined:
       return "production";
     default:
-      throw new Error("APP_VARIANT must be development, preview, or production.");
+      throw new Error("APP_VARIANT must be development, preview, production, or personal.");
   }
 }
 
@@ -250,7 +270,8 @@ const config: ExpoConfig = {
   icon: variant.assets.appIcon,
   userInterfaceStyle: "automatic",
   updates: {
-    enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
+    // Official over-the-air updates would replace the fork's own changes.
+    enabled: APP_VARIANT !== "personal" && repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
     url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
     checkAutomatically: "ON_LOAD",
     fallbackToCacheTimeout: 0,

@@ -1,3 +1,9 @@
+import Constants from "expo-constants";
+
+/** The fork's own app name, or null in the official variants. */
+export const PERSONAL_APP_NAME: string | null =
+  Constants.expoConfig?.extra?.appVariant === "personal" ? Constants.expoConfig.name : null;
+
 export type MobileStageLabel = "Dev" | "Nightly";
 
 export function resolveMobileStageLabel(appVariant: unknown): MobileStageLabel | null {
