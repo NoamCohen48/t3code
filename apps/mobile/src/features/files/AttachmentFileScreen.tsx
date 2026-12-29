@@ -34,7 +34,10 @@ import {
 } from "../../state/queued-run-edit";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { isZipFile, ZipArchiveView } from "./ZipArchiveView";
+import { ArchiveDownloadView } from "../downloads/ArchiveDownloadView";
+import { useDownload } from "../downloads/downloads";
+import { ZipArchiveView } from "./ZipArchiveView";
+import { isZipFile } from "./zipFile";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
 
 export type AttachmentFileRouteParams = {
@@ -75,6 +78,12 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     : undefined;
   const localAttachment =
     draftAttachment && isFileBackedComposerAttachment(draftAttachment) ? draftAttachment : null;
+  // A draft has no environment copy to download; its key never matches one.
+  const download = useDownload({
+    environmentId: environmentId ?? EnvironmentId.make("draft"),
+    attachmentId: params.attachmentId,
+  });
+  const downloadedUri = download?.status._tag === "Downloaded" ? download.fileUri : null;
   const document = useAttachmentDocument({
     name: params.name,
     mimeType: params.mimeType,
@@ -82,6 +91,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     attachmentId: params.attachmentId,
     environmentId,
     attachment: localAttachment,
+    downloadedUri,
   });
   const [nativeOpen, setNativeOpen] = useState(false);
   const nativeKind = nativeViewerKind(document.kind);
@@ -104,6 +114,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     const kind = nativeKind ?? "document";
     const base = { kind, name: params.name, mimeType: params.mimeType };
     if (localAttachment) return { ...base, attachment: localAttachment };
+    if (downloadedUri) return { ...base, uri: downloadedUri };
     if (environmentId) return { ...base, environmentId, resource };
     return uri ? { ...base, uri } : null;
   })();
@@ -248,6 +259,9 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
   const refresh = useRefreshAssetUrl(environmentId, resource);
   const capabilities = useEnvironmentServerConfig(environmentId)?.environment.capabilities;
 
+  if (document.kind === "archive" && isZipFile(params) && download && !downloadedUri) {
+    return <ArchiveDownloadView download={download} onBack={handleBack} />;
+  }
   if (document.kind === "archive" && isZipFile(params) && !document.error) {
     return (
       <ZipArchiveView
@@ -255,7 +269,8 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
         subtitle={subtitle}
         sizeBytes={sizeBytes}
         uri={uri}
-        isLocal={localAttachment !== null}
+        isLocal={localAttachment !== null || downloadedUri !== null}
+        isDownload={downloadedUri !== null}
         refresh={refresh}
         environmentId={environmentId}
         // Entries go to the thread's chat composer, also from a question-answer draft.

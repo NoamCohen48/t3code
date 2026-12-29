@@ -140,7 +140,6 @@ import { writeComposerContextClipboard } from "../../lib/composerContextClipboar
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
 import { codexArtifactTemplatePresentationLabel } from "@t3tools/shared/codexArtifactTemplatesCopy";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import {
   executeAtomQuery,
@@ -238,7 +237,7 @@ import {
 } from "../../lib/clipboardWriteObserver";
 import { useDeadlinePassed } from "../../lib/clock";
 import { copyTextWithHaptic, tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
+import { downloadAndShareAttachment, shareLocalAttachment } from "../../lib/attachmentDownload";
 import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
 import { splitMarkdownDetails } from "../../lib/markdownDetails";
 import { markdownReferenceDefinitions, withReferenceDefinitions } from "../../lib/markdownDocument";
@@ -455,6 +454,11 @@ import {
   THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD,
 } from "./threadFeedEndFollow";
 import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
+import { AttachmentDownloadButton } from "../downloads/AttachmentDownloadButton";
+import { downloadDetail } from "../downloads/downloadDetail";
+import { startDownload, useDownload } from "../downloads/downloads";
+import { isZipFile } from "../files/zipFile";
+import { ARCHIVE_MAX_BYTES } from "@t3tools/client-runtime/zip/bounded-zip";
 import { perfProbe, type PerfProbe } from "../development/perf-probe-hooks";
 
 // iOS interactive dismissal starts only once the finger reaches the keyboard, below the floating
@@ -847,7 +851,6 @@ function MessageAttachmentFile(props: {
   readonly attachment: ChatFileAttachment;
   readonly onPressPreview: (source: FilePreviewSource) => void;
   readonly onPlaybackStart: () => void;
-  readonly standaloneFile?: boolean;
   readonly available?: boolean;
 }) {
   const gt = useGT();
@@ -862,16 +865,31 @@ function MessageAttachmentFile(props: {
   });
   const preparedConnection = usePreparedConnection(props.environmentId);
   const { attachment } = props;
+  const downloadRequest = {
+    environmentId: props.environmentId,
+    attachmentId: attachment.id,
+    name: attachment.name,
+    mimeType: attachment.mimeType,
+    sizeBytes: attachment.sizeBytes,
+  };
+  const download = useDownload(downloadRequest);
+  const downloadedUri = download?.status._tag === "Downloaded" ? download.fileUri : null;
   const videoType = videoMimeType(attachment);
   const isPdf = isPdfFile(attachment);
   const fileTypeLabel = isPdf
     ? "PDF"
     : (attachment.name.match(/\.([a-z0-9]{1,8})$/i)?.[1]?.toUpperCase() ??
       gt({ context: "generic file type label" })`File`);
-  const sizeLabel = formatAttachmentSize(attachment.sizeBytes, messages, locale);
+  const detail = downloadDetail(
+    { typeLabel: fileTypeLabel, sizeBytes: attachment.sizeBytes },
+    download,
+    messages,
+    locale,
+  );
   const httpBaseUrl = Option.isSome(preparedConnection)
     ? preparedConnection.value.httpBaseUrl
     : null;
+  const unavailable = props.available === false || httpBaseUrl === null;
   const openingRef = useRef<AbortController | null>(null);
   const [opening, setOpening] = useState(false);
 
@@ -887,7 +905,8 @@ function MessageAttachmentFile(props: {
   );
 
   const shareFile = (sourceIdentifier?: string) => {
-    if (props.available === false || httpBaseUrl === null || openingRef.current) return;
+    const canFetch = props.available !== false && httpBaseUrl !== null;
+    if ((!canFetch && downloadedUri === null) || openingRef.current) return;
     const controller = new AbortController();
     openingRef.current = controller;
     setOpening(true);
@@ -901,6 +920,20 @@ function MessageAttachmentFile(props: {
       }
     };
     void (async () => {
+      if (downloadedUri !== null) {
+        const shared = await settlePromise(() =>
+          shareLocalAttachment({
+            uri: downloadedUri,
+            attachment,
+            signal: controller.signal,
+            sourceIdentifier,
+          }),
+        );
+        if (shared._tag === "Success") return finish(null);
+        const error = squashAtomCommandFailure(shared);
+        return finish(errorDisplayMessage(error, messages) ?? gt`The attachment is unavailable.`);
+      }
+      if (httpBaseUrl === null) return finish(null);
       const result = await createAssetUrl({
         environmentId: props.environmentId,
         input: {
@@ -935,28 +968,39 @@ function MessageAttachmentFile(props: {
     })();
   };
 
-  const openAttachment = () =>
-    isPdf
-      ? props.onPressPreview({
-          kind: "pdf",
-          name: attachment.name,
-          environmentId: props.environmentId,
-          resource: {
-            _tag: "attachment",
-            attachmentId: attachment.id,
-            fileName: attachment.name,
-            mimeType: "application/pdf",
-          },
-          sourceIdentifier,
-        })
-      : navigation.navigate("ThreadAttachment", {
-          environmentId: String(props.environmentId),
-          ...(selectedThread ? { threadId: String(selectedThread.id) } : {}),
-          attachmentId: attachment.id,
-          name: attachment.name,
-          mimeType: attachment.mimeType,
-          sizeBytes: String(attachment.sizeBytes),
-        });
+  const openAttachment = () => {
+    // A ZIP is read whole to list its files, so opening one keeps it like the button does.
+    if (isZipFile(attachment) && !unavailable && attachment.sizeBytes <= ARCHIVE_MAX_BYTES) {
+      startDownload(downloadRequest);
+    }
+    if (isPdf) {
+      props.onPressPreview({
+        kind: "pdf",
+        name: attachment.name,
+        ...(downloadedUri !== null
+          ? { uri: downloadedUri }
+          : {
+              environmentId: props.environmentId,
+              resource: {
+                _tag: "attachment",
+                attachmentId: attachment.id,
+                fileName: attachment.name,
+                mimeType: "application/pdf",
+              },
+            }),
+        sourceIdentifier,
+      });
+      return;
+    }
+    navigation.navigate("ThreadAttachment", {
+      environmentId: String(props.environmentId),
+      ...(selectedThread ? { threadId: String(selectedThread.id) } : {}),
+      attachmentId: attachment.id,
+      name: attachment.name,
+      mimeType: attachment.mimeType,
+      sizeBytes: String(attachment.sizeBytes),
+    });
+  };
   const inlineKind = inlineFilePreviewKind(attachment);
   if (inlineKind) {
     return (
@@ -997,7 +1041,7 @@ function MessageAttachmentFile(props: {
     );
   }
 
-  const disabled = props.available === false || opening || httpBaseUrl === null;
+  const disabled = opening || (unavailable && downloadedUri === null);
   return (
     <PresentationSource
       identifier={sourceIdentifier}
@@ -1008,7 +1052,7 @@ function MessageAttachmentFile(props: {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Open ${{ name: attachment.name }}`}
-          accessibilityValue={{ text: `${fileTypeLabel}, ${sizeLabel}` }}
+          accessibilityValue={{ text: detail }}
           accessibilityState={{ disabled, busy: opening }}
           disabled={disabled}
           className="min-w-0 flex-1 flex-row items-center gap-3 p-3 active:bg-subtle"
@@ -1027,28 +1071,16 @@ function MessageAttachmentFile(props: {
               {attachment.name}
             </Text>
             <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-              {fileTypeLabel} · {sizeLabel}
+              {detail}
             </Text>
           </View>
-          <SymbolView
-            name="chevron.right"
-            size={12}
-            tintColorClassName="accent-foreground-muted"
-            type="monochrome"
-          />
         </Pressable>
-        {props.standaloneFile ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`Download ${{ name: attachment.name }}`}
-            accessibilityState={{ disabled, busy: opening }}
-            disabled={disabled}
-            className="mr-1 min-h-11 w-11 items-center justify-center rounded-lg active:bg-subtle disabled:opacity-40"
-            onPress={() => shareFile(sourceIdentifier)}
-          >
-            <SymbolView name="arrow.down" size={16} tintColorClassName="accent-foreground-muted" />
-          </Pressable>
-        ) : null}
+        <AttachmentDownloadButton
+          request={downloadRequest}
+          download={download}
+          unavailable={unavailable}
+          onOpenInApp={openAttachment}
+        />
       </View>
     </PresentationSource>
   );
@@ -2955,7 +2987,6 @@ function renderFeedEntry(
                     }
                     onPressPreview={props.onPressPreview}
                     onPlaybackStart={props.onPlaybackStart}
-                    standaloneFile
                   />
                 );
               })}

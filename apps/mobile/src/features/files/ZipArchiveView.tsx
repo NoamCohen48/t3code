@@ -86,15 +86,6 @@ import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBo
 import { FilePreviewLoading } from "./FilePreviewFeedback";
 import { zipDownloadTimeLeft } from "./zipFile";
 
-export function isZipFile(file: { readonly name: string; readonly mimeType: string }) {
-  const mime = file.mimeType.split(";", 1)[0]?.trim().toLowerCase();
-  return (
-    mime === "application/zip" ||
-    mime === "application/x-zip-compressed" ||
-    file.name.toLowerCase().endsWith(".zip")
-  );
-}
-
 interface ZipArchive {
   readonly entries: ReadonlyArray<ZipEntry>;
   readonly fileCount: number;
@@ -229,6 +220,7 @@ type ArchiveState =
 function useZipArchive(input: {
   readonly uri: string | null;
   readonly isLocal: boolean;
+  readonly isDownload?: boolean;
   readonly sizeBytes: number;
   readonly refresh: () => Promise<string | null>;
 }) {
@@ -241,7 +233,7 @@ function useZipArchive(input: {
   const [loadAnyway, setLoadAnyway] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const { uri, isLocal, sizeBytes } = input;
-  const limit = isLocal || loadAnyway ? Infinity : ARCHIVE_MAX_BYTES;
+  const limit = (isLocal && !input.isDownload) || loadAnyway ? Infinity : ARCHIVE_MAX_BYTES;
   // The parent mints a new refresh callback on every render; it must not reload the archive.
   const refresh = useEffectEvent(input.refresh);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load archive bytes and cancel the stream on cleanup.
@@ -623,6 +615,8 @@ export function ZipArchiveView(props: {
   readonly sizeBytes: number;
   readonly uri: string | null;
   readonly isLocal: boolean;
+  /** A local file that came from the environment, so it can be of any size. */
+  readonly isDownload?: boolean;
   readonly refresh: () => Promise<string | null>;
   readonly environmentId: EnvironmentId | null;
   readonly draftKey: string | null;

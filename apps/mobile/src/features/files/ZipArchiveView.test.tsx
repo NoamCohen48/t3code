@@ -22,6 +22,9 @@ vi.mock("../../state/assets", () => ({
   useFreshAssetUrl: () => AsyncResult.success({ url: "file:///first.zip", authorizedAt: 0 }),
 }));
 
+vi.mock("../downloads/downloads", () => ({ useDownload: () => null }));
+vi.mock("../downloads/ArchiveDownloadView", () => ({ ArchiveDownloadView: () => null }));
+
 vi.mock("react-native", () => {
   const Slot = (props: { readonly children?: ReactNode }) => <div>{props.children}</div>;
   return {

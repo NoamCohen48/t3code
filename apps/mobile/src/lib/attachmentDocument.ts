@@ -129,6 +129,8 @@ export function useAttachmentDocument(input: {
   readonly attachmentId: string;
   readonly environmentId: EnvironmentId | null;
   readonly attachment: FileBackedComposerAttachment | null;
+  /** The file saved on this device, which needs no connection. */
+  readonly downloadedUri?: string | null;
 }) {
   const resolve = useMessages();
   const richKind = filePreviewKind(input);
@@ -147,7 +149,10 @@ export function useAttachmentDocument(input: {
     mimeType: input.mimeType,
     disposition: "inline" as const,
   };
-  const environmentId = input.attachment ? null : input.environmentId;
+  // The web views load these kinds by URL only.
+  const downloadedUri =
+    kind === "epub" || kind === "html" || kind === "audio" ? null : (input.downloadedUri ?? null);
+  const environmentId = input.attachment || downloadedUri ? null : input.environmentId;
   const refresh = useRefreshAssetUrl(environmentId, resource);
   const [rendered, setRendered] = useState(true);
   const [revision, setRevision] = useState(0);
@@ -156,7 +161,11 @@ export function useAttachmentDocument(input: {
   const localPreviewAtom = localAttachmentPreviewAtom(attachment);
   const localPreview = localAttachmentPreviewState(useAtomValue(localPreviewAtom));
   const refreshLocalPreview = useAtomRefresh(localPreviewAtom);
-  const remote = useFreshAssetUrl(environmentId, attachment ? null : resource, revision);
+  const remote = useFreshAssetUrl(
+    environmentId,
+    attachment || downloadedUri ? null : resource,
+    revision,
+  );
   const needsText = kind === "text" || kind === "markdown" || (kind === "html" && !rendered);
   // The first URL stays until Retry: a dropped connection clears `remote`, but not the file's own
   // download. A text of unknown size is read again from the URL minted after a reconnect, as
@@ -168,7 +177,7 @@ export function useAttachmentDocument(input: {
   if (freshUrl !== null && (kept?.key !== urlKey || (!keepsUrl && kept.url !== freshUrl)))
     setKept({ key: urlKey, url: freshUrl });
   const remoteUrl = kept?.key === urlKey ? kept.url : freshUrl;
-  const uri = attachment ? localPreview.uri : (remoteUrl?.url ?? null);
+  const uri = attachment ? localPreview.uri : (downloadedUri ?? remoteUrl?.url ?? null);
   const text = useAtomValue(
     uri && needsText
       ? attachmentTextAtom({
@@ -205,7 +214,7 @@ export function useAttachmentDocument(input: {
     ? localPreview.error &&
       (errorDisplayMessage(localPreview.error, resolve) ??
         resolve(msg("The local file is unavailable.")))
-    : remoteUrl === null && AsyncResult.isFailure(remote)
+    : uri === null && AsyncResult.isFailure(remote)
       ? (errorDisplayMessage(Option.getOrNull(AsyncResult.error(remote)), resolve) ??
         resolve(msg("The attachment is unavailable.")))
       : null;

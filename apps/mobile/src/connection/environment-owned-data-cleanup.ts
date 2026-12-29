@@ -17,13 +17,19 @@ class EnvironmentOwnedDataClearError extends Schema.TaggedError<EnvironmentOwned
   { cause: Schema.Defect() },
 ) {}
 
+// Loaded on use: downloads need the connection runtime, which this layer is part of.
+const clearDownloadsEnvironment = async (environmentId: EnvironmentId) => {
+  const { removeEnvironmentDownloads } = await import("../features/downloads/downloads");
+  await removeEnvironmentDownloads(environmentId);
+};
+
 export const layer = Layer.succeed(
   Persistence.EnvironmentOwnedDataCleanup,
   Persistence.EnvironmentOwnedDataCleanup.of({
     clear: Effect.fn("Persistence.EnvironmentOwnedDataCleanup.clear")(function (environmentId) {
       // Each clear settles on its own: a failure must not interrupt a clear that is still running.
       const settle = (
-        operation: "outbox" | "drafts",
+        operation: "outbox" | "drafts" | "downloads",
         clear: (environmentId: EnvironmentId) => Promise<void>,
       ) =>
         Effect.tryPromise({
@@ -42,6 +48,7 @@ export const layer = Layer.succeed(
         [
           settle("outbox", clearThreadOutboxEnvironment),
           settle("drafts", clearComposerDraftsEnvironment),
+          settle("downloads", clearDownloadsEnvironment),
           Effect.sync(() => clearIssueCommentDraftsEnvironment(appAtomRegistry, environmentId)),
           Effect.sync(() => clearThreadComposerErrorsForEnvironment(environmentId)),
           Effect.ignore(mobileThreadTriageOutboxStore.clearEnvironment(environmentId)),

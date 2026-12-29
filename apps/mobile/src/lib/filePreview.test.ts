@@ -157,6 +157,7 @@ vi.mock("./videoAudioSession", () => ({
   useMediaAudioSessionHold() {},
   useFullscreenVideoOpen: () => false,
 }));
+vi.mock("../features/downloads/downloads", () => ({ useDownload: () => null }));
 vi.mock("../state/assets", () => ({
   useNewSession() {},
   useRefreshAssetUrl: () => audio.refresh,
