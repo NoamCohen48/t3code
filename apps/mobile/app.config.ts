@@ -325,6 +325,14 @@ const config: ExpoConfig = {
   android: {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
+    // Downloads would push the app past Android's 25 MB backup limit, and then nothing is saved.
+    // Installing packages lets a build sent to a thread open from its file card.
+    ...(APP_VARIANT === "personal"
+      ? {
+          allowBackup: false,
+          permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"],
+        }
+      : {}),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),
